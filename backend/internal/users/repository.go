@@ -34,7 +34,7 @@ func (r *Repository) RoleByID(id int64) (string, error) {
 
 func (r *Repository) List() ([]User, error) {
 	rows, err := r.db.Query(`
-		SELECT u.id, u.role_id, COALESCE(r.name, ''), u.name, u.email, COALESCE(u.status, 'active'), u.created_at, u.updated_at
+		SELECT u.id, u.role_id, COALESCE(r.name, ''), u.name, u.email, COALESCE(u.status, 'active'), COALESCE(verification_status, 'unverified'), COALESCE(phone, ''), u.created_at, u.updated_at
 		FROM users u
 		LEFT JOIN roles r ON u.role_id = r.id
 		ORDER BY u.id
@@ -54,6 +54,8 @@ func (r *Repository) List() ([]User, error) {
 			&user.Name,
 			&user.Email,
 			&user.Status,
+			&user.VerificationStatus,
+			&user.Phone,
 			&user.CreatedAt,
 			&user.UpdatedAt,
 		); err != nil {
@@ -69,10 +71,11 @@ func (r *Repository) Create(user *User) error {
 	if user.Status == "" {
 		user.Status = "active"
 	}
+
 	query := `
 	INSERT INTO users (role_id, name, email, password, status)
 	VALUES (?, ?, ?, ?, ?)
-	RETURNING id, created_at, updated_at
+	RETURNING id, status, created_at, updated_at
 	`
 
 	return r.db.QueryRow(
@@ -82,8 +85,11 @@ func (r *Repository) Create(user *User) error {
 		user.Email,
 		user.Password,
 		user.Status,
+		user.VerificationStatus,
+		user.Phone,
 	).Scan(
 		&user.ID,
+		&user.Status,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -91,7 +97,7 @@ func (r *Repository) Create(user *User) error {
 
 func (r *Repository) FindByEmail(email string) (*User, error) {
 	query := `
-	SELECT id, role_id, name, email, password, COALESCE(status, 'active'), created_at, updated_at
+	SELECT id, role_id, name, email, password, COALESCE(status, 'active'), COALESCE(verification_status, 'unverified'), COALESCE(phone, ''), created_at, updated_at
 	FROM users
 	WHERE email = ?
 	`
@@ -105,6 +111,8 @@ func (r *Repository) FindByEmail(email string) (*User, error) {
 		&user.Email,
 		&user.Password,
 		&user.Status,
+		&user.VerificationStatus,
+		&user.Phone,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -118,7 +126,7 @@ func (r *Repository) FindByEmail(email string) (*User, error) {
 
 func (r *Repository) FindByID(id int64) (*User, error) {
 	query := `
-		SELECT id, role_id, name, email, password, COALESCE(status, 'active'), created_at, updated_at
+		SELECT id, role_id, name, email, password, COALESCE(status, 'active'), COALESCE(verification_status, 'unverified'), COALESCE(phone, ''), created_at, updated_at
 		FROM users
 		WHERE id = ?
 	`
@@ -132,6 +140,8 @@ func (r *Repository) FindByID(id int64) (*User, error) {
 		&user.Email,
 		&user.Password,
 		&user.Status,
+		&user.VerificationStatus,
+		&user.Phone,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

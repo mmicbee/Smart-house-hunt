@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -39,11 +39,6 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
-	propType := strings.ToLower(strings.TrimSpace(req.PropertyType))
-	if propType == "" {
-		propType = detectPropertyType(req.Title, req.Bedrooms)
-	}
-
 	property := &Property{
 		LandlordID:   landlordID,
 		Title:        req.Title,
@@ -53,8 +48,8 @@ func (h *Handler) Create(c *gin.Context) {
 		Bedrooms:     req.Bedrooms,
 		Bathrooms:    req.Bathrooms,
 		Amenities:    req.Amenities,
-		PropertyType: propType,
 		Status:       "pending",
+		Availability: "available",
 	}
 
 	if err := h.repo.Create(property); err != nil {
@@ -149,7 +144,24 @@ func (h *Handler) Delete(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "property deleted"})
 }
 
-const maxImageSize = 5 << 20
+const (
+	maxImageSize           = 5 << 20 // 5 MB
+	defaultPlaceholderPath = "uploads/property-images/placeholders/default-house.svg"
+)
+
+func ensureImagesFallback(images []PropertyImage) []PropertyImage {
+	if len(images) > 0 {
+		return images
+	}
+	return []PropertyImage{
+		{
+			ID:           0,
+			FilePath:     defaultPlaceholderPath,
+			IsCover:      true,
+			DisplayOrder: 1,
+		},
+	}
+}
 
 func (h *Handler) UploadImage(c *gin.Context) {
 	landlordID := c.GetInt64(middleware.ContextUserID)
@@ -174,20 +186,34 @@ func (h *Handler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxImageSize)
-
-	file, header, err := c.Request.FormFile("image")
+	currentCount, err := h.repo.CountImages(id)
 	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not check current image count"})
+		return
+	}
+
+	// Support both multi-file ("images") and single-file ("image")
+	form, formErr := c.MultipartForm()
+	var files []*multipart.FileHeader
+	if formErr == nil && form != nil {
+		files = form.File["images"]
+		if len(files) == 0 {
+			files = form.File["image"]
+		}
+	} else {
+		_, header, fileErr := c.Request.FormFile("image")
+		if fileErr == nil && header != nil {
+			files = []*multipart.FileHeader{header}
+		}
+	}
+
+	if len(files) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "an image file is required"})
 		return
 	}
-	defer file.Close()
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	switch ext {
-	case ".jpg", ".jpeg", ".png", ".webp", ".gif":
-	default:
-		c.JSON(http.StatusBadRequest, gin.H{"message": "only jpg, jpeg, png, webp, or gif images are supported"})
+	if currentCount+len(files) > 10 {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "maximum 10 photos allowed per listing"})
 		return
 	}
 
@@ -197,33 +223,191 @@ func (h *Handler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	filename := fmt.Sprintf("image_%d%s", time.Now().UnixNano(), ext)
-	dest := filepath.Join(dir, filename)
+	var addedImages []PropertyImage
 
-	out, err := os.Create(dest)
+	for _, fh := range files {
+		if fh.Size > maxImageSize {
+			c.JSON(http.StatusBadRequest, gin.H{"message": fmt.Sprintf("file %s exceeds maximum 5 MB limit", fh.Filename)})
+			return
+		}
+
+		f, err := fh.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "could not read uploaded file"})
+			return
+		}
+
+		fileBytes, err := io.ReadAll(io.LimitReader(f, maxImageSize+1))
+		f.Close()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "could not read file bytes"})
+			return
+		}
+
+		if len(fileBytes) > maxImageSize {
+			c.JSON(http.StatusBadRequest, gin.H{"message": fmt.Sprintf("file %s exceeds maximum 5 MB limit", fh.Filename)})
+			return
+		}
+
+		mimeType, ext, err := detectImageType(fileBytes)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "only jpg, jpeg, png, webp, or gif images are supported"})
+			return
+		}
+
+		cleanBytes, err := StripEXIF(fileBytes, mimeType)
+		if err != nil {
+			cleanBytes = fileBytes
+		}
+
+		randomFilename := fmt.Sprintf("%s%s", randomHex(16), ext)
+		dest := filepath.Join(dir, randomFilename)
+
+		if err := os.WriteFile(dest, cleanBytes, 0o644); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "could not save image"})
+			return
+		}
+
+		image := &PropertyImage{
+			PropertyID: id,
+			FilePath: filepath.ToSlash(filepath.Join(
+				"uploads", "property-images", strconv.FormatInt(id, 10), randomFilename,
+			)),
+		}
+		if err := h.repo.AddImage(image); err != nil {
+			_ = os.Remove(dest)
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "could not record image"})
+			return
+		}
+		addedImages = append(addedImages, *image)
+	}
+
+	if len(addedImages) == 1 {
+		c.JSON(http.StatusCreated, addedImages[0])
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"message": "images uploaded successfully",
+		"images":  addedImages,
+	})
+}
+
+func (h *Handler) SetCoverImage(c *gin.Context) {
+	landlordID := c.GetInt64(middleware.ContextUserID)
+	propID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not save image"})
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid property id"})
 		return
 	}
-	defer out.Close()
-
-	if _, err := io.Copy(out, file); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not write image"})
-		return
-	}
-
-	image := &PropertyImage{
-		PropertyID: id,
-		FilePath: filepath.ToSlash(filepath.Join(
-			"uploads", "property-images", strconv.FormatInt(id, 10), filename,
-		)),
-	}
-	if err := h.repo.AddImage(image); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not record image"})
+	imageID, err := strconv.ParseInt(c.Param("imageId"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid image id"})
 		return
 	}
 
-	c.JSON(http.StatusCreated, image)
+	prop, err := h.repo.FindByID(propID)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"message": "property not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not load property"})
+		return
+	}
+	if prop.LandlordID != landlordID {
+		c.JSON(http.StatusForbidden, gin.H{"message": "you can only manage images on your own listings"})
+		return
+	}
+
+	if err := h.repo.SetCoverImage(propID, imageID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"message": "image not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not set cover image"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "cover image updated successfully"})
+}
+
+func (h *Handler) ReorderImages(c *gin.Context) {
+	landlordID := c.GetInt64(middleware.ContextUserID)
+	propID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid property id"})
+		return
+	}
+
+	prop, err := h.repo.FindByID(propID)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"message": "property not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not load property"})
+		return
+	}
+	if prop.LandlordID != landlordID {
+		c.JSON(http.StatusForbidden, gin.H{"message": "you can only manage images on your own listings"})
+		return
+	}
+
+	var req ReorderImagesRequest
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.ImageIDs) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "valid image_ids array is required"})
+		return
+	}
+
+	if err := h.repo.ReorderImages(propID, req.ImageIDs); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not reorder images"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "images reordered successfully"})
+}
+
+func (h *Handler) DeleteImage(c *gin.Context) {
+	landlordID := c.GetInt64(middleware.ContextUserID)
+	propID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid property id"})
+		return
+	}
+	imageID, err := strconv.ParseInt(c.Param("imageId"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid image id"})
+		return
+	}
+
+	prop, err := h.repo.FindByID(propID)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"message": "property not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not load property"})
+		return
+	}
+	if prop.LandlordID != landlordID {
+		c.JSON(http.StatusForbidden, gin.H{"message": "you can only delete images from your own listings"})
+		return
+	}
+
+	filePath, err := h.repo.DeleteImage(propID, imageID)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"message": "image not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not delete image"})
+		return
+	}
+
+	diskPath := filepath.Join("storage", strings.TrimPrefix(filePath, "uploads/"))
+	_ = os.Remove(diskPath)
+
+	c.JSON(http.StatusOK, gin.H{"message": "image deleted successfully"})
 }
 
 func (h *Handler) Mine(c *gin.Context) {
@@ -235,6 +419,8 @@ func (h *Handler) Mine(c *gin.Context) {
 		return
 	}
 
+	landlordName, isVerified, _ := h.repo.GetLandlordInfo(landlordID)
+
 	items := make([]PropertyListItem, 0, len(list))
 	for _, property := range list {
 		images, err := h.repo.ListImagesByProperty(property.ID)
@@ -242,7 +428,12 @@ func (h *Handler) Mine(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "could not load listing images"})
 			return
 		}
-		items = append(items, PropertyListItem{Property: property, Images: images})
+		items = append(items, PropertyListItem{
+			Property:         property,
+			Images:           ensureImagesFallback(images),
+			LandlordVerified: isVerified,
+			LandlordName:     landlordName,
+		})
 	}
 
 	c.JSON(http.StatusOK, gin.H{"properties": items})
@@ -348,7 +539,13 @@ func (h *Handler) ListApproved(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "could not load property images"})
 			return
 		}
-		items = append(items, PropertyListItem{Property: property, Images: images})
+		landlordName, isVerified, _ := h.repo.GetLandlordInfo(property.LandlordID)
+		items = append(items, PropertyListItem{
+			Property:         property,
+			Images:           ensureImagesFallback(images),
+			LandlordVerified: isVerified,
+			LandlordName:     landlordName,
+		})
 	}
 
 	c.JSON(http.StatusOK, gin.H{"properties": items})
@@ -377,9 +574,13 @@ func (h *Handler) GetApproved(c *gin.Context) {
 		return
 	}
 
+	landlordName, isVerified, _ := h.repo.GetLandlordInfo(property.LandlordID)
+
 	c.JSON(http.StatusOK, PropertyListItem{
-		Property: *property,
-		Images:   images,
+		Property:         *property,
+		Images:           ensureImagesFallback(images),
+		LandlordVerified: isVerified,
+		LandlordName:     landlordName,
 	})
 }
 

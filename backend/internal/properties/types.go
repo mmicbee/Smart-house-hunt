@@ -32,7 +32,13 @@ type PropertyResponse struct {
 
 type PropertyListItem struct {
 	Property
-	Images []PropertyImage `json:"images"`
+	Images           []PropertyImage `json:"images"`
+	LandlordVerified bool            `json:"landlord_verified"`
+	LandlordName     string          `json:"landlord_name,omitempty"`
+}
+
+type ReorderImagesRequest struct {
+	ImageIDs []int64 `json:"image_ids"`
 }
 
 func toResponse(property *Property) PropertyResponse {

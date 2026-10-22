@@ -27,6 +27,11 @@ func SetupPropertyRoutes(api *gin.RouterGroup, db *sql.DB, cfg *config.Config) {
 		landlordAPI.PUT("/:id", handler.Update)
 		landlordAPI.DELETE("/:id", handler.Delete)
 		landlordAPI.POST("/:id/images", handler.UploadImage)
+		landlordAPI.PATCH("/:id/images/:imageId/cover", handler.SetCoverImage)
+		landlordAPI.PUT("/:id/images/:imageId/cover", handler.SetCoverImage)
+		landlordAPI.PATCH("/:id/images/reorder", handler.ReorderImages)
+		landlordAPI.PUT("/:id/images/reorder", handler.ReorderImages)
+		landlordAPI.DELETE("/:id/images/:imageId", handler.DeleteImage)
 	}
 
 	api.GET("/properties/:id", handler.GetApproved)

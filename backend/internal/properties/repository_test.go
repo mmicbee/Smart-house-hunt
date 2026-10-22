@@ -21,7 +21,8 @@ func setupTestDB(t *testing.T) *sql.DB {
 		name TEXT NOT NULL,
 		email TEXT UNIQUE NOT NULL,
 		password_hash TEXT NOT NULL,
-		role_id INTEGER NOT NULL
+		role_id INTEGER NOT NULL,
+		verification_status TEXT NOT NULL DEFAULT 'unverified'
 	);
 	CREATE TABLE properties (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,6 +43,8 @@ func setupTestDB(t *testing.T) *sql.DB {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		property_id INTEGER NOT NULL,
 		file_path TEXT NOT NULL,
+		is_cover INTEGER NOT NULL DEFAULT 0,
+		display_order INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	`

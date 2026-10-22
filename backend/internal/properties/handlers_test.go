@@ -526,7 +526,7 @@ func TestPropertyLifecycleAndApprovedListing(t *testing.T) {
 	imgBody := &bytes.Buffer{}
 	imgWriter := multipart.NewWriter(imgBody)
 	part, _ := imgWriter.CreateFormFile("image", "house.jpg")
-	part.Write([]byte("fake-jpeg-data"))
+	part.Write([]byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00})
 	imgWriter.Close()
 
 	req = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/properties/%d/images", created.ID), imgBody)

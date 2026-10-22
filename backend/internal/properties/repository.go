@@ -193,10 +193,10 @@ func (r *Repository) ListApproved(filters ...FilterParams) ([]Property, error) {
 
 func (r *Repository) ListImagesByProperty(propertyID int64) ([]PropertyImage, error) {
 	rows, err := r.db.Query(`
-		SELECT id, property_id, file_path, created_at
+		SELECT id, property_id, file_path, COALESCE(is_cover, 0), COALESCE(display_order, 0), created_at
 		FROM property_images
 		WHERE property_id = ?
-		ORDER BY id
+		ORDER BY is_cover DESC, display_order ASC, id ASC
 	`, propertyID)
 	if err != nil {
 		return nil, err
@@ -206,9 +206,11 @@ func (r *Repository) ListImagesByProperty(propertyID int64) ([]PropertyImage, er
 	list := make([]PropertyImage, 0)
 	for rows.Next() {
 		var image PropertyImage
-		if err := rows.Scan(&image.ID, &image.PropertyID, &image.FilePath, &image.CreatedAt); err != nil {
+		var isCoverInt int
+		if err := rows.Scan(&image.ID, &image.PropertyID, &image.FilePath, &isCoverInt, &image.DisplayOrder, &image.CreatedAt); err != nil {
 			return nil, err
 		}
+		image.IsCover = (isCoverInt == 1)
 		list = append(list, image)
 	}
 
@@ -251,16 +253,122 @@ func (r *Repository) Delete(id int64) error {
 }
 
 func (r *Repository) AddImage(image *PropertyImage) error {
+	var count int
+	_ = r.db.QueryRow("SELECT COUNT(*) FROM property_images WHERE property_id = ?", image.PropertyID).Scan(&count)
+	isCoverInt := 0
+	if count == 0 || image.IsCover {
+		isCoverInt = 1
+		image.IsCover = true
+	}
+	if image.DisplayOrder == 0 {
+		image.DisplayOrder = count + 1
+	}
+
 	query := `
-		INSERT INTO property_images (property_id, file_path)
-		VALUES (?, ?)
-		RETURNING id, created_at
+		INSERT INTO property_images (property_id, file_path, is_cover, display_order)
+		VALUES (?, ?, ?, ?)
+		RETURNING id, is_cover, display_order, created_at
 	`
 
-	return r.db.QueryRow(query, image.PropertyID, image.FilePath).Scan(
+	var returnedCover int
+	err := r.db.QueryRow(query, image.PropertyID, image.FilePath, isCoverInt, image.DisplayOrder).Scan(
 		&image.ID,
+		&returnedCover,
+		&image.DisplayOrder,
 		&image.CreatedAt,
 	)
+	if err != nil {
+		return err
+	}
+	image.IsCover = (returnedCover == 1)
+	return nil
+}
+
+func (r *Repository) CountImages(propertyID int64) (int, error) {
+	var count int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM property_images WHERE property_id = ?", propertyID).Scan(&count)
+	return count, err
+}
+
+func (r *Repository) SetCoverImage(propertyID, imageID int64) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec("UPDATE property_images SET is_cover = 0 WHERE property_id = ?", propertyID); err != nil {
+		return err
+	}
+	res, err := tx.Exec("UPDATE property_images SET is_cover = 1 WHERE property_id = ? AND id = ?", propertyID, imageID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
+}
+
+func (r *Repository) ReorderImages(propertyID int64, imageIDs []int64) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for order, id := range imageIDs {
+		if _, err := tx.Exec("UPDATE property_images SET display_order = ? WHERE property_id = ? AND id = ?", order+1, propertyID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *Repository) DeleteImage(propertyID, imageID int64) (string, error) {
+	var filePath string
+	var isCover int
+	err := r.db.QueryRow("SELECT file_path, COALESCE(is_cover, 0) FROM property_images WHERE property_id = ? AND id = ?", propertyID, imageID).Scan(&filePath, &isCover)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = r.db.Exec("DELETE FROM property_images WHERE property_id = ? AND id = ?", propertyID, imageID)
+	if err != nil {
+		return "", err
+	}
+
+	if isCover == 1 {
+		_, _ = r.db.Exec(`
+			UPDATE property_images
+			SET is_cover = 1
+			WHERE id = (
+				SELECT id FROM property_images
+				WHERE property_id = ?
+				ORDER BY display_order ASC, id ASC
+				LIMIT 1
+			)
+		`, propertyID)
+	}
+
+	return filePath, nil
+}
+
+func (r *Repository) IsLandlordVerified(landlordID int64) (bool, error) {
+	var count int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM users WHERE id = ? AND verification_status = 'verified'", landlordID).Scan(&count)
+	return count > 0, err
+}
+
+func (r *Repository) GetLandlordInfo(landlordID int64) (string, bool, error) {
+	var name string
+	var status string
+	err := r.db.QueryRow("SELECT name, COALESCE(verification_status, 'unverified') FROM users WHERE id = ?", landlordID).Scan(&name, &status)
+	if err != nil {
+		return "", false, err
+	}
+	return name, status == "verified", nil
 }
 
 func (r *Repository) UpdateStatus(id int64, status string) (*Property, error) {

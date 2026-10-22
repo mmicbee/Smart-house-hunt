@@ -14,7 +14,7 @@ import (
 
 func Setup(router *gin.Engine, db *sql.DB, cfg *config.Config) {
 	router.Use(middleware.CORS())
-	router.Static("/uploads", "storage")
+	router.Static("/uploads/property-images", "storage/property-images")
 
 	usersRepo := users.NewRepository(db)
 	authHandler := auth.NewAuthHandler(usersRepo, cfg.JWTSecret)
@@ -31,6 +31,7 @@ func Setup(router *gin.Engine, db *sql.DB, cfg *config.Config) {
 		SetupPropertyRoutes(api, db, cfg)
 		SetupFavoriteRoutes(api, db, cfg)
 		SetupViewingRoutes(api, db, cfg)
+		SetupVerificationRoutes(api, db, cfg)
 
 		api.GET("/me", middleware.RequireAuth(cfg.JWTSecret), func(c *gin.Context) {
 			userID := c.GetInt64(middleware.ContextUserID)
