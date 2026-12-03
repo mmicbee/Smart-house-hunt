@@ -1,4 +1,4 @@
--- 007_landlord_verification_and_images.sql
+-- 008_landlord_verification_and_images.sql
 
 ALTER TABLE users ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'unverified';
 ALTER TABLE users ADD COLUMN phone TEXT DEFAULT '';
@@ -11,12 +11,29 @@ ALTER TABLE property_images ADD COLUMN display_order INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_property_images_display_order ON property_images(property_id, display_order);
 
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_admin ON admin_audit_logs(admin_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON admin_audit_logs(action);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON admin_audit_logs(created_at);
+
 CREATE TABLE IF NOT EXISTS verification_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     legal_name TEXT NOT NULL,
     id_number_hash TEXT NOT NULL,
     phone TEXT NOT NULL,
+    ownership_proof_type TEXT NOT NULL DEFAULT 'title_deed',
     id_photo_front TEXT NOT NULL,
     id_photo_back TEXT NOT NULL,
     selfie_photo TEXT NOT NULL,

@@ -33,6 +33,9 @@ func setupTestDB(t *testing.T) *sql.DB {
 		email TEXT UNIQUE NOT NULL,
 		password TEXT NOT NULL,
 		status TEXT NOT NULL DEFAULT 'active',
+		verification_status TEXT NOT NULL DEFAULT 'unverified',
+		phone TEXT DEFAULT '',
+		id_number_hash TEXT DEFAULT '',
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (role_id) REFERENCES roles(id)

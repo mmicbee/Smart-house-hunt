@@ -7,10 +7,27 @@
   <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../index.html">Smart House Hunt</a>
+      <nav>
+        <a href="properties.html">Find a House</a>
+        <a href="my-listings.html" class="active">My Listings</a>
+        <a href="landlord-viewings.html">Viewing Inquiries</a>
+        <a href="landlord-verification.html">Get Verified</a>
+        <a href="../index.html">Home</a>
+      </nav>
+    </div>
+  </header>
+
   <main class="container page">
     <div class="page-head">
-      <h1>My Listings</h1>
+      <div>
+        <h1>My Listings</h1>
+        <p class="listing-meta" id="verification-banner"></p>
+      </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <a class="btn secondary" href="landlord-verification.html" id="btn-get-verified">Get Verified</a>
         <a class="btn secondary" href="landlord-viewings.html">Viewing Inquiries</a>
         <a class="btn" href="create-property.html">List a House</a>
       </div>
@@ -19,9 +36,11 @@
     <div id="listings" class="listing-grid"></div>
     <p id="empty" class="empty hidden">You have not listed any houses yet.</p>
   </main>
+
   <script src="../js/api.js"></script>
   <script src="../js/auth.js"></script>
   <script src="../js/properties.js"></script>
+  <script src="../js/verification.js"></script>
   <script>
     const user = getCurrentUser();
     if (!user || user.role !== "landlord") {
@@ -31,10 +50,39 @@
     const listingsEl = document.getElementById("listings");
     const emptyEl = document.getElementById("empty");
     const message = document.getElementById("message");
+    const verificationBanner = document.getElementById("verification-banner");
+    const getVerifiedBtn = document.getElementById("btn-get-verified");
+
+    const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+    const ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
     function showMessage(text, ok) {
       message.textContent = text;
       message.className = ok ? "form-message success" : "form-message error";
+      if (text) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+
+    async function loadVerificationBanner() {
+      try {
+        const data = await getVerificationStatus();
+        const st = data.status || "unverified";
+        if (st === "verified") {
+          verificationBanner.innerHTML = '<span class="verified-badge">✓ Verified Landlord</span> Your new listings are auto-approved.';
+          getVerifiedBtn.textContent = "Verification Status";
+        } else if (st === "pending_review") {
+          verificationBanner.textContent = "Verification status: Pending admin review.";
+          getVerifiedBtn.textContent = "Verification Status";
+        } else if (st === "rejected") {
+          verificationBanner.textContent = "Verification rejected. Update and resubmit documents to get verified.";
+          getVerifiedBtn.textContent = "Resubmit Verification";
+        } else {
+          verificationBanner.textContent = "Unverified landlord: new listings require admin approval. Get verified to auto-approve!";
+        }
+      } catch (err) {
+        // Non-blocking
+      }
     }
 
     function propertyCard(property) {
@@ -42,47 +90,286 @@
       card.className = "listing-card";
 
       const body = document.createElement("div");
+      const titleRow = document.createElement("div");
+      titleRow.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;";
+
       const title = document.createElement("h2");
       title.textContent = property.title;
+      titleRow.appendChild(title);
+
+      if (property.landlord_verified) {
+        const vBadge = document.createElement("span");
+        vBadge.className = "verified-badge";
+        vBadge.textContent = "✓ Verified";
+        titleRow.appendChild(vBadge);
+      }
+
       const meta = document.createElement("p");
       meta.className = "listing-meta";
       meta.textContent = `${property.location} - KES ${property.price.toLocaleString()} / month - ${property.bedrooms} bed, ${property.bathrooms} bath`;
+
       const status = document.createElement("span");
       status.className = `badge badge-${property.status}`;
       status.textContent = property.status;
 
-      const imgWrap = document.createElement("div");
-      imgWrap.className = "listing-images";
-      (property.images || []).forEach((image) => {
-        const img = document.createElement("img");
-        img.src = `${API_BASE_URL.replace("/api", "")}/${image.file_path}`;
-        img.alt = property.title;
-        img.className = "listing-thumb";
-        imgWrap.appendChild(img);
-      });
+      // Filter real uploaded images (id > 0) vs SVG placeholder fallback
+      const realImages = (property.images || []).filter((img) => img.id > 0);
+      const photoCountLabel = document.createElement("p");
+      photoCountLabel.className = "listing-meta";
+      photoCountLabel.style.marginTop = "8px";
+      if (realImages.length === 0) {
+        photoCountLabel.innerHTML = `Photos: <strong>0 / 10</strong> (using SVG placeholder — upload 3 to 10 photos)`;
+      } else if (realImages.length < 3) {
+        photoCountLabel.innerHTML = `Photos: <strong>${realImages.length} / 10</strong> (minimum 3 recommended)`;
+      } else {
+        photoCountLabel.innerHTML = `Photos: <strong>${realImages.length} / 10</strong>`;
+      }
 
-      const uploadLabel = document.createElement("label");
-      uploadLabel.className = "btn secondary";
-      uploadLabel.textContent = "Add image";
+      const galleryGrid = document.createElement("div");
+      galleryGrid.className = "image-manager-grid";
+
+      if (realImages.length === 0) {
+        const placeholderTile = document.createElement("div");
+        placeholderTile.className = "image-tile";
+        const pImg = document.createElement("img");
+        pImg.src = getPropertyImageUrl(property, "../");
+        pImg.alt = "Placeholder";
+        const pCaption = document.createElement("span");
+        pCaption.className = "listing-meta";
+        pCaption.style.fontSize = "0.75rem";
+        pCaption.textContent = "SVG Placeholder";
+        placeholderTile.appendChild(pImg);
+        placeholderTile.appendChild(pCaption);
+        galleryGrid.appendChild(placeholderTile);
+      } else {
+        realImages.forEach((image, idx) => {
+          const tile = document.createElement("div");
+          tile.className = image.is_cover ? "image-tile is-cover" : "image-tile";
+
+          const img = document.createElement("img");
+          img.src = `${API_BASE_URL.replace("/api", "")}/${image.file_path}`;
+          img.alt = property.title;
+          tile.appendChild(img);
+
+          const tileActions = document.createElement("div");
+          tileActions.className = "image-tile-actions";
+
+          if (image.is_cover) {
+            const coverTag = document.createElement("span");
+            coverTag.className = "cover-pill";
+            coverTag.textContent = "Cover";
+            tileActions.appendChild(coverTag);
+          } else {
+            const coverBtn = document.createElement("button");
+            coverBtn.type = "button";
+            coverBtn.className = "mini-btn";
+            coverBtn.textContent = "Set Cover";
+            coverBtn.addEventListener("click", async () => {
+              try {
+                await setCoverPropertyImage(property.id, image.id);
+                showMessage("Cover image updated.", true);
+                load();
+              } catch (err) {
+                showMessage(err.message, false);
+              }
+            });
+            tileActions.appendChild(coverBtn);
+          }
+
+          if (idx > 0) {
+            const leftBtn = document.createElement("button");
+            leftBtn.type = "button";
+            leftBtn.className = "mini-btn";
+            leftBtn.textContent = "←";
+            leftBtn.title = "Move earlier";
+            leftBtn.addEventListener("click", async () => {
+              const ids = realImages.map((i) => i.id);
+              [ids[idx - 1], ids[idx]] = [ids[idx], ids[idx - 1]];
+              try {
+                await reorderPropertyImages(property.id, ids);
+                load();
+              } catch (err) {
+                showMessage(err.message, false);
+              }
+            });
+            tileActions.appendChild(leftBtn);
+          }
+
+          if (idx < realImages.length - 1) {
+            const rightBtn = document.createElement("button");
+            rightBtn.type = "button";
+            rightBtn.className = "mini-btn";
+            rightBtn.textContent = "→";
+            rightBtn.title = "Move later";
+            rightBtn.addEventListener("click", async () => {
+              const ids = realImages.map((i) => i.id);
+              [ids[idx], ids[idx + 1]] = [ids[idx + 1], ids[idx]];
+              try {
+                await reorderPropertyImages(property.id, ids);
+                load();
+              } catch (err) {
+                showMessage(err.message, false);
+              }
+            });
+            tileActions.appendChild(rightBtn);
+          }
+
+          const delImgBtn = document.createElement("button");
+          delImgBtn.type = "button";
+          delImgBtn.className = "mini-btn danger";
+          delImgBtn.textContent = "✕";
+          delImgBtn.title = "Delete photo";
+          delImgBtn.addEventListener("click", async () => {
+            if (!window.confirm("Delete this photo permanently?")) return;
+            try {
+              await deletePropertyImage(property.id, image.id);
+              showMessage("Photo deleted.", true);
+              load();
+            } catch (err) {
+              showMessage(err.message, false);
+            }
+          });
+          tileActions.appendChild(delImgBtn);
+
+          tile.appendChild(tileActions);
+          galleryGrid.appendChild(tile);
+        });
+      }
+
+      // Multi-file picker with previews and validation
+      const pickerWrap = document.createElement("div");
+      pickerWrap.className = "multi-picker-box";
+
+      const pickerLabel = document.createElement("label");
+      pickerLabel.className = "btn secondary";
+      pickerLabel.textContent = "Select Photos (JPG, PNG, WebP)";
       const fileInput = document.createElement("input");
       fileInput.type = "file";
-      fileInput.accept = "image/*";
+      fileInput.accept = "image/jpeg,image/png,image/webp";
+      fileInput.multiple = true;
       fileInput.hidden = true;
-      fileInput.addEventListener("change", async () => {
-        if (!fileInput.files[0]) return;
-        try {
-          await uploadPropertyImage(property.id, fileInput.files[0]);
-          showMessage("Image uploaded.", true);
-          load();
-        } catch (error) {
-          showMessage(error.message, false);
+      pickerLabel.appendChild(fileInput);
+
+      const previewStrip = document.createElement("div");
+      previewStrip.className = "preview-strip hidden";
+
+      const pickerError = document.createElement("p");
+      pickerError.className = "form-message error hidden";
+
+      const uploadBtn = document.createElement("button");
+      uploadBtn.type = "button";
+      uploadBtn.className = "btn hidden";
+      uploadBtn.textContent = "Upload Selected Photos";
+
+      let selectedFiles = [];
+
+      function renderPickerPreviews() {
+        previewStrip.innerHTML = "";
+        pickerError.classList.add("hidden");
+        pickerError.textContent = "";
+
+        if (selectedFiles.length === 0) {
+          previewStrip.classList.add("hidden");
+          uploadBtn.classList.add("hidden");
+          return;
+        }
+
+        const totalAfter = realImages.length + selectedFiles.length;
+        if (totalAfter < 3) {
+          pickerError.textContent = `Minimum 3 photos required per listing (you have ${realImages.length}, selected ${selectedFiles.length}). Select ${3 - totalAfter} more.`;
+          pickerError.classList.remove("hidden");
+        } else if (totalAfter > 10) {
+          pickerError.textContent = `Maximum 10 photos allowed per listing (total would be ${totalAfter}). Remove ${totalAfter - 10} photo(s).`;
+          pickerError.classList.remove("hidden");
+        }
+
+        previewStrip.classList.remove("hidden");
+        uploadBtn.classList.remove("hidden");
+
+        selectedFiles.forEach((file, i) => {
+          const item = document.createElement("div");
+          item.className = "preview-item";
+          const img = document.createElement("img");
+          const objUrl = URL.createObjectURL(file);
+          img.src = objUrl;
+          img.onload = () => URL.revokeObjectURL(objUrl);
+
+          const rmBtn = document.createElement("button");
+          rmBtn.type = "button";
+          rmBtn.className = "mini-btn danger";
+          rmBtn.textContent = "Remove";
+          rmBtn.addEventListener("click", () => {
+            selectedFiles.splice(i, 1);
+            renderPickerPreviews();
+          });
+
+          item.appendChild(img);
+          item.appendChild(rmBtn);
+          previewStrip.appendChild(item);
+        });
+      }
+
+      fileInput.addEventListener("change", () => {
+        const picked = Array.from(fileInput.files || []);
+        const valid = [];
+        const errs = [];
+
+        for (const f of picked) {
+          if (!ALLOWED_PHOTO_TYPES.includes(f.type)) {
+            errs.push(`"${f.name}" rejected: only JPG, PNG, or WebP allowed.`);
+            continue;
+          }
+          if (f.size > MAX_PHOTO_BYTES) {
+            errs.push(`"${f.name}" exceeds 5 MB limit.`);
+            continue;
+          }
+          valid.push(f);
+        }
+
+        selectedFiles = valid;
+        renderPickerPreviews();
+        if (errs.length > 0) {
+          pickerError.textContent = errs.join(" ");
+          pickerError.classList.remove("hidden");
         }
       });
-      uploadLabel.appendChild(fileInput);
+
+      uploadBtn.addEventListener("click", async () => {
+        const totalAfter = realImages.length + selectedFiles.length;
+        if (totalAfter < 3) {
+          pickerError.textContent = `Minimum 3 photos required per listing.`;
+          pickerError.classList.remove("hidden");
+          return;
+        }
+        if (totalAfter > 10) {
+          pickerError.textContent = `Maximum 10 photos allowed per listing.`;
+          pickerError.classList.remove("hidden");
+          return;
+        }
+        try {
+          uploadBtn.disabled = true;
+          uploadBtn.textContent = "Uploading...";
+          await uploadPropertyImages(property.id, selectedFiles);
+          showMessage("Photos uploaded successfully (EXIF GPS stripped).", true);
+          load();
+        } catch (err) {
+          pickerError.textContent = err.message || "Upload failed.";
+          pickerError.classList.remove("hidden");
+        } finally {
+          uploadBtn.disabled = false;
+          uploadBtn.textContent = "Upload Selected Photos";
+        }
+      });
+
+      pickerWrap.appendChild(pickerLabel);
+      pickerWrap.appendChild(previewStrip);
+      pickerWrap.appendChild(pickerError);
+      pickerWrap.appendChild(uploadBtn);
 
       const deleteBtn = document.createElement("button");
       deleteBtn.className = "btn danger";
-      deleteBtn.textContent = "Delete";
+      deleteBtn.style.marginTop = "12px";
+      deleteBtn.textContent = "Delete Listing";
       deleteBtn.addEventListener("click", async () => {
         if (!window.confirm(`Delete "${property.title}"?`)) return;
         try {
@@ -94,11 +381,12 @@
         }
       });
 
-      body.appendChild(title);
+      body.appendChild(titleRow);
       body.appendChild(meta);
       body.appendChild(status);
-      body.appendChild(imgWrap);
-      body.appendChild(uploadLabel);
+      body.appendChild(photoCountLabel);
+      body.appendChild(galleryGrid);
+      body.appendChild(pickerWrap);
       body.appendChild(deleteBtn);
       card.appendChild(body);
       return card;
@@ -117,6 +405,7 @@
       }
     }
 
+    loadVerificationBanner();
     load();
   </script>
 </body>

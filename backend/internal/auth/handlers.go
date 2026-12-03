@@ -88,11 +88,12 @@ func (h *AuthHandler) Register(c *gin.Context) {
 
 	roleName, _ := h.users.RoleByID(user.RoleID)
 	c.JSON(http.StatusCreated, UserResponse{
-		ID:     user.ID,
-		Name:   user.Name,
-		Email:  user.Email,
-		Role:   roleName,
-		Status: user.Status,
+		ID:                 user.ID,
+		Name:               user.Name,
+		Email:              user.Email,
+		Role:               roleName,
+		Status:             user.Status,
+		VerificationStatus: user.VerificationStatus,
 	})
 }
 
@@ -140,11 +141,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	c.JSON(http.StatusOK, LoginResponse{
 		Token: token,
 		User: UserResponse{
-			ID:     user.ID,
-			Name:   user.Name,
-			Email:  user.Email,
-			Role:   roleName,
-			Status: user.Status,
+			ID:                 user.ID,
+			Name:               user.Name,
+			Email:              user.Email,
+			Role:               roleName,
+			Status:             user.Status,
+			VerificationStatus: user.VerificationStatus,
 		},
 	})
 }

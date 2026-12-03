@@ -39,6 +39,11 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
+	status := "pending"
+	if verified, err := h.repo.IsLandlordVerified(landlordID); err == nil && verified {
+		status = "approved"
+	}
+
 	property := &Property{
 		LandlordID:   landlordID,
 		Title:        req.Title,
@@ -48,7 +53,8 @@ func (h *Handler) Create(c *gin.Context) {
 		Bedrooms:     req.Bedrooms,
 		Bathrooms:    req.Bathrooms,
 		Amenities:    req.Amenities,
-		Status:       "pending",
+		PropertyType: req.PropertyType,
+		Status:       status,
 		Availability: "available",
 	}
 
@@ -141,6 +147,8 @@ func (h *Handler) Delete(c *gin.Context) {
 		return
 	}
 
+	_ = os.RemoveAll(filepath.Join("storage", "property-images", strconv.FormatInt(id, 10)))
+
 	c.JSON(http.StatusOK, gin.H{"message": "property deleted"})
 }
 
@@ -149,14 +157,33 @@ const (
 	defaultPlaceholderPath = "uploads/property-images/placeholders/default-house.svg"
 )
 
-func ensureImagesFallback(images []PropertyImage) []PropertyImage {
+func placeholderForType(propertyType string) string {
+	switch strings.ToLower(strings.TrimSpace(propertyType)) {
+	case "bedsitter":
+		return "uploads/property-images/placeholders/bedsitter.svg"
+	case "studio":
+		return "uploads/property-images/placeholders/studio.svg"
+	case "house":
+		return "uploads/property-images/placeholders/house.svg"
+	case "apartment":
+		return "uploads/property-images/placeholders/apartment.svg"
+	default:
+		return defaultPlaceholderPath
+	}
+}
+
+func ensureImagesFallback(images []PropertyImage, propertyType ...string) []PropertyImage {
 	if len(images) > 0 {
 		return images
+	}
+	path := defaultPlaceholderPath
+	if len(propertyType) > 0 {
+		path = placeholderForType(propertyType[0])
 	}
 	return []PropertyImage{
 		{
 			ID:           0,
-			FilePath:     defaultPlaceholderPath,
+			FilePath:     path,
 			IsCover:      true,
 			DisplayOrder: 1,
 		},
@@ -217,13 +244,11 @@ func (h *Handler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	dir := filepath.Join("storage", "property-images", strconv.FormatInt(id, 10))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not create image directory"})
-		return
+	type preparedImage struct {
+		ext        string
+		cleanBytes []byte
 	}
-
-	var addedImages []PropertyImage
+	prepared := make([]preparedImage, 0, len(files))
 
 	for _, fh := range files {
 		if fh.Size > maxImageSize {
@@ -251,7 +276,7 @@ func (h *Handler) UploadImage(c *gin.Context) {
 
 		mimeType, ext, err := detectImageType(fileBytes)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"message": "only jpg, jpeg, png, webp, or gif images are supported"})
+			c.JSON(http.StatusBadRequest, gin.H{"message": "only jpg, png, or webp images are supported"})
 			return
 		}
 
@@ -259,11 +284,27 @@ func (h *Handler) UploadImage(c *gin.Context) {
 		if err != nil {
 			cleanBytes = fileBytes
 		}
+		prepared = append(prepared, preparedImage{ext: ext, cleanBytes: cleanBytes})
+	}
 
-		randomFilename := fmt.Sprintf("%s%s", randomHex(16), ext)
+	if currentCount+len(files) < 3 {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "minimum 3 photos are required per listing"})
+		return
+	}
+
+	dir := filepath.Join("storage", "property-images", strconv.FormatInt(id, 10))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "could not create image directory"})
+		return
+	}
+
+	var addedImages []PropertyImage
+
+	for _, item := range prepared {
+		randomFilename := fmt.Sprintf("%s%s", randomHex(16), item.ext)
 		dest := filepath.Join(dir, randomFilename)
 
-		if err := os.WriteFile(dest, cleanBytes, 0o644); err != nil {
+		if err := os.WriteFile(dest, item.cleanBytes, 0o644); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "could not save image"})
 			return
 		}
@@ -430,7 +471,7 @@ func (h *Handler) Mine(c *gin.Context) {
 		}
 		items = append(items, PropertyListItem{
 			Property:         property,
-			Images:           ensureImagesFallback(images),
+			Images:           ensureImagesFallback(images, property.PropertyType),
 			LandlordVerified: isVerified,
 			LandlordName:     landlordName,
 		})
@@ -542,7 +583,7 @@ func (h *Handler) ListApproved(c *gin.Context) {
 		landlordName, isVerified, _ := h.repo.GetLandlordInfo(property.LandlordID)
 		items = append(items, PropertyListItem{
 			Property:         property,
-			Images:           ensureImagesFallback(images),
+			Images:           ensureImagesFallback(images, property.PropertyType),
 			LandlordVerified: isVerified,
 			LandlordName:     landlordName,
 		})
@@ -578,7 +619,7 @@ func (h *Handler) GetApproved(c *gin.Context) {
 
 	c.JSON(http.StatusOK, PropertyListItem{
 		Property:         *property,
-		Images:           ensureImagesFallback(images),
+		Images:           ensureImagesFallback(images, property.PropertyType),
 		LandlordVerified: isVerified,
 		LandlordName:     landlordName,
 	})

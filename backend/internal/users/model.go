@@ -5,7 +5,7 @@ import "time"
 type User struct {
 	ID                 int64     `json:"id"`
 	RoleID             int64     `json:"role_id"`
-	RoleName  string    `json:"role,omitempty"`
+	RoleName           string    `json:"role,omitempty"`
 	Name               string    `json:"name"`
 	Email              string    `json:"email"`
 	Password           string    `json:"-"`

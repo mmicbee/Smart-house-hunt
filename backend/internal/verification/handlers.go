@@ -106,6 +106,17 @@ func (h *Handler) Submit(c *gin.Context) {
 		return
 	}
 
+	proofType := strings.ToLower(strings.TrimSpace(c.Request.FormValue("ownership_proof_type")))
+	if proofType == "" {
+		proofType = "title_deed"
+	}
+	switch proofType {
+	case "title_deed", "rates_receipt", "lease_agreement", "management_agreement", "owners_letter":
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"message": "ownership_proof_type must be one of: title_deed, rates_receipt, lease_agreement, management_agreement, owners_letter"})
+		return
+	}
+
 	consent := strings.ToLower(strings.TrimSpace(c.Request.FormValue("consent")))
 	if consent != "true" && consent != "1" && consent != "yes" && consent != "on" {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "you must accept the Data Protection Act consent notice to submit verification documents"})
@@ -166,15 +177,16 @@ func (h *Handler) Submit(c *gin.Context) {
 	}
 
 	req := &VerificationRequest{
-		UserID:         userID,
-		LegalName:      legalName,
-		IDNumberHash:   hashIDNumber(idNumber),
-		Phone:          phone,
-		IDPhotoFront:   savedPaths["id_front"],
-		IDPhotoBack:    savedPaths["id_back"],
-		SelfiePhoto:    savedPaths["selfie"],
-		OwnershipProof: savedPaths["ownership_proof"],
-		Status:         StatusPendingReview,
+		UserID:             userID,
+		LegalName:          legalName,
+		IDNumberHash:       hashIDNumber(idNumber),
+		Phone:              phone,
+		OwnershipProofType: proofType,
+		IDPhotoFront:       savedPaths["id_front"],
+		IDPhotoBack:        savedPaths["id_back"],
+		SelfiePhoto:        savedPaths["selfie"],
+		OwnershipProof:     savedPaths["ownership_proof"],
+		Status:             StatusPendingReview,
 	}
 
 	if err := h.repo.Create(req); err != nil {
@@ -285,8 +297,15 @@ func (h *Handler) AdminServeDocument(c *gin.Context) {
 		return
 	}
 
+	cleanPath := filepath.Clean(relPath)
+	baseDir := filepath.Clean(filepath.Join("storage", "user-documents"))
+	if !strings.HasPrefix(cleanPath, baseDir+string(filepath.Separator)) {
+		c.JSON(http.StatusForbidden, gin.H{"message": "invalid document path"})
+		return
+	}
+
 	// Verify file exists
-	if _, err := os.Stat(relPath); os.IsNotExist(err) {
+	if _, err := os.Stat(cleanPath); os.IsNotExist(err) {
 		c.JSON(http.StatusNotFound, gin.H{"message": "document file does not exist on disk"})
 		return
 	}
@@ -294,7 +313,7 @@ func (h *Handler) AdminServeDocument(c *gin.Context) {
 	// Audit log document access
 	_ = h.repo.LogAudit(adminID, "VIEW_VERIFICATION_DOCUMENT", "verification", id, "Viewed "+docType+" document")
 
-	c.File(relPath)
+	c.File(cleanPath)
 }
 
 func (h *Handler) AdminReview(c *gin.Context) {
@@ -315,6 +334,10 @@ func (h *Handler) AdminReview(c *gin.Context) {
 
 	switch action {
 	case "approve":
+		if !req.ChecklistIDMatch || !req.ChecklistSelfieMatch || !req.ChecklistOwnershipMatch || !req.ChecklistPhoneConfirmed {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "all four verification checklist items must be confirmed before approval"})
+			return
+		}
 		if err := h.repo.Approve(id, adminID, req); err != nil {
 			if errors.Is(err, ErrVerificationNotFound) {
 				c.JSON(http.StatusNotFound, gin.H{"message": "verification request not found"})

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Get Verified - Smart House Hunt</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../index.html">Smart House Hunt</a>
+      <nav>
+        <a href="properties.html">Find a House</a>
+        <a href="my-listings.html">My Listings</a>
+        <a href="landlord-viewings.html">Viewing Inquiries</a>
+        <a href="landlord-verification.html" class="active">Get Verified</a>
+        <a href="../index.html">Home</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page">
+    <div class="page-head">
+      <div>
+        <h1>Landlord Verification</h1>
+        <p class="listing-meta">Earn a Verified badge so Kisumu renters trust your listings and new properties are auto-approved.</p>
+      </div>
+      <a class="btn secondary" href="my-listings.html">Back to My Listings</a>
+    </div>
+
+    <p class="form-message" id="message"></p>
+
+    <div id="auth-warning" class="hidden">
+      <div class="filter-card">
+        <h2>Landlords Only</h2>
+        <p class="hero-text">You must be logged in as a landlord to submit verification documents.</p>
+        <div style="margin-top: 16px;">
+          <a class="btn" href="login.html">Log In</a>
+          <a class="btn secondary" href="register.html">Register as Landlord</a>
+        </div>
+      </div>
+    </div>
+
+    <section id="status-card" class="verification-card hidden">
+      <div class="verification-status-header">
+        <div>
+          <span class="stat-label">Current Verification Status</span>
+          <h2 id="status-heading" style="margin-top: 4px;">Unverified</h2>
+        </div>
+        <span id="status-badge" class="badge">unverified</span>
+      </div>
+      <p id="status-description" class="listing-meta" style="margin-top: 8px;"></p>
+
+      <div id="rejection-box" class="rejection-banner hidden">
+        <strong>Rejection Reason:</strong>
+        <p id="rejection-reason-text"></p>
+        <p class="listing-meta" style="margin-top: 6px;">You may correct the issue and resubmit your documents below.</p>
+      </div>
+
+      <div id="submitted-summary" class="hidden" style="margin-top: 16px;">
+        <h3>Latest Submission Summary</h3>
+        <div class="breakdown-row">
+          <span class="breakdown-label">Full Legal Name</span>
+          <span class="breakdown-val" id="sum-legal-name">-</span>
+        </div>
+        <div class="breakdown-row">
+          <span class="breakdown-label">Kenyan Phone</span>
+          <span class="breakdown-val" id="sum-phone">-</span>
+        </div>
+        <div class="breakdown-row">
+          <span class="breakdown-label">ID / Passport (Protected Hash)</span>
+          <span class="breakdown-val" id="sum-id-masked">-</span>
+        </div>
+        <div class="breakdown-row">
+          <span class="breakdown-label">Proof of Ownership / Authority</span>
+          <span class="breakdown-val" id="sum-proof-type">-</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="form-section" class="verification-card hidden" style="margin-top: 24px;">
+      <h2>Submit Verification Documents</h2>
+      <p class="listing-meta" style="margin-bottom: 16px;">
+        Accepted formats: <strong>JPG, PNG, or PDF</strong> (maximum <strong>5 MB</strong> per file).
+      </p>
+
+      <form id="verification-form">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="legal_name">Full Legal Name (as on ID / Passport) *</label>
+            <input type="text" id="legal_name" name="legal_name" placeholder="e.g. Jane Akinyi Odhiambo" required>
+          </div>
+          <div class="form-group">
+            <label for="id_number">National ID or Passport Number *</label>
+            <input type="text" id="id_number" name="id_number" placeholder="e.g. 28451234" required>
+          </div>
+          <div class="form-group">
+            <label for="phone">Kenyan Phone Number (for callback check) *</label>
+            <input type="tel" id="phone" name="phone" placeholder="e.g. +254712345678 or 0712345678" required>
+          </div>
+          <div class="form-group">
+            <label for="ownership_proof_type">Proof of Ownership / Authority Type *</label>
+            <select id="ownership_proof_type" name="ownership_proof_type" required>
+              <option value="title_deed">Title Deed</option>
+              <option value="rates_receipt">County Rates Receipt</option>
+              <option value="lease_agreement">Lease Agreement</option>
+              <option value="management_agreement">Property Management Agreement</option>
+              <option value="owners_letter">Owner's Authorization Letter</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-2" style="margin-top: 12px;">
+          <div class="form-group">
+            <label for="id_front">ID Photo (Front) *</label>
+            <input type="file" id="id_front" name="id_front" accept=".jpg,.jpeg,.png,.pdf" required>
+          </div>
+          <div class="form-group">
+            <label for="id_back">ID Photo (Back) *</label>
+            <input type="file" id="id_back" name="id_back" accept=".jpg,.jpeg,.png,.pdf" required>
+          </div>
+          <div class="form-group">
+            <label for="selfie">Selfie Holding Your ID *</label>
+            <input type="file" id="selfie" name="selfie" accept=".jpg,.jpeg,.png,.pdf" required>
+          </div>
+          <div class="form-group">
+            <label for="ownership_proof">Proof of Ownership / Authority Document *</label>
+            <input type="file" id="ownership_proof" name="ownership_proof" accept=".jpg,.jpeg,.png,.pdf" required>
+          </div>
+        </div>
+
+        <div class="dpa-notice">
+          <h4>Data Protection Act (Kenya, 2019) Consent Notice</h4>
+          <p>
+            By submitting these documents, you consent to Smart House Hunt collecting and processing your
+            full legal name, hashed National ID/Passport number, Kenyan phone number, identification photos,
+            and ownership/authority proof strictly for landlord identity and property legitimacy verification
+            in Kisumu. Your ID number is cryptographically hashed and never shown publicly. Your documents
+            are stored privately off public routes and accessed only by authorized administrators with every
+            view recorded in an audit log.
+          </p>
+          <label class="consent-checkbox-label">
+            <input type="checkbox" id="consent" name="consent" value="true" required>
+            <span>I have read and consent to the Data Protection Act notice above.</span>
+          </label>
+        </div>
+
+        <div style="margin-top: 20px;">
+          <button type="submit" id="submit-btn" class="btn">Submit for Verification</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/auth.js"></script>
+  <script src="../js/verification.js"></script>
+  <script>
+    const currentUser = getCurrentUser();
+    const messageEl = document.getElementById("message");
+    const authWarning = document.getElementById("auth-warning");
+    const statusCard = document.getElementById("status-card");
+    const formSection = document.getElementById("form-section");
+    const verificationForm = document.getElementById("verification-form");
+    const submitBtn = document.getElementById("submit-btn");
+
+    const MAX_FILE_BYTES = 5 * 1024 * 1024;
+    const ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
+
+    function showMessage(text, ok) {
+      messageEl.textContent = text;
+      messageEl.className = ok ? "form-message success" : "form-message error";
+      if (text) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+
+    function formatProofType(val) {
+      const labels = {
+        title_deed: "Title Deed",
+        rates_receipt: "Rates Receipt",
+        lease_agreement: "Lease Agreement",
+        management_agreement: "Management Agreement",
+        owners_letter: "Owner's Letter"
+      };
+      return labels[val] || val || "Title Deed";
+    }
+
+    function renderStatus(data) {
+      statusCard.classList.remove("hidden");
+      const status = data.status || "unverified";
+      const heading = document.getElementById("status-heading");
+      const badge = document.getElementById("status-badge");
+      const desc = document.getElementById("status-description");
+      const rejectionBox = document.getElementById("rejection-box");
+      const rejectionText = document.getElementById("rejection-reason-text");
+      const summary = document.getElementById("submitted-summary");
+
+      badge.textContent = status.replace("_", " ");
+      rejectionBox.classList.add("hidden");
+
+      if (status === "verified") {
+        heading.innerHTML = 'Verified Landlord <span class="verified-badge">✓ Verified</span>';
+        badge.className = "badge badge-approved";
+        desc.textContent = "Your identity and ownership documents are verified. New listings you publish are automatically approved.";
+        formSection.classList.add("hidden");
+      } else if (status === "pending_review") {
+        heading.textContent = "Pending Admin Review";
+        badge.className = "badge badge-pending";
+        desc.textContent = "Your documents have been received and are under review by an administrator (including callback confirmation).";
+        formSection.classList.add("hidden");
+      } else if (status === "rejected") {
+        heading.textContent = "Verification Rejected";
+        badge.className = "badge badge-rejected";
+        desc.textContent = "Your previous verification submission was not approved.";
+        rejectionText.textContent = data.rejection_reason || "No reason provided.";
+        rejectionBox.classList.remove("hidden");
+        formSection.classList.remove("hidden");
+      } else {
+        heading.textContent = "Unverified";
+        badge.className = "badge";
+        desc.textContent = "Your account is not yet verified. Unverified landlords' listings require manual admin approval before appearing publicly.";
+        formSection.classList.remove("hidden");
+      }
+
+      if (data.request) {
+        summary.classList.remove("hidden");
+        document.getElementById("sum-legal-name").textContent = data.request.legal_name || "-";
+        document.getElementById("sum-phone").textContent = data.request.phone || "-";
+        document.getElementById("sum-id-masked").textContent = data.request.id_number_masked || "-";
+        document.getElementById("sum-proof-type").textContent = formatProofType(data.request.ownership_proof_type);
+      } else {
+        summary.classList.add("hidden");
+      }
+
+      // Sync verification status in localStorage user if present
+      if (currentUser) {
+        currentUser.verification_status = status;
+        localStorage.setItem("user", JSON.stringify(currentUser));
+      }
+    }
+
+    async function loadStatus() {
+      if (!currentUser || currentUser.role !== "landlord") {
+        authWarning.classList.remove("hidden");
+        return;
+      }
+      try {
+        const data = await getVerificationStatus();
+        renderStatus(data);
+      } catch (err) {
+        showMessage(err.message || "Failed to load verification status.", false);
+      }
+    }
+
+    verificationForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showMessage("", true);
+
+      const consentCheckbox = document.getElementById("consent");
+      if (!consentCheckbox.checked) {
+        showMessage("You must accept the Data Protection Act consent notice.", false);
+        return;
+      }
+
+      const fileFields = ["id_front", "id_back", "selfie", "ownership_proof"];
+      for (const field of fileFields) {
+        const input = document.getElementById(field);
+        const file = input.files[0];
+        if (!file) {
+          showMessage(`Please select a file for ${field.replace("_", " ")}.`, false);
+          return;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+          showMessage(`File "${file.name}" exceeds the 5 MB maximum limit.`, false);
+          return;
+        }
+        if (file.type && !ALLOWED_TYPES.includes(file.type)) {
+          showMessage(`File "${file.name}" must be JPG, PNG, or PDF only.`, false);
+          return;
+        }
+      }
+
+      const formData = new FormData(verificationForm);
+      formData.set("consent", "true");
+
+      try {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Uploading & Submitting...";
+        const res = await submitVerification(formData);
+        showMessage(res.message || "Verification documents submitted!", true);
+        verificationForm.reset();
+        await loadStatus();
+      } catch (err) {
+        showMessage(err.message || "Submission failed.", false);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Submit for Verification";
+      }
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

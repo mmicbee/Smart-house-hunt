@@ -132,9 +132,13 @@
           const inquiriesLink = document.createElement("a");
           inquiriesLink.href = "landlord-viewings.html";
           inquiriesLink.textContent = "Viewing Inquiries";
+          const verifyLink = document.createElement("a");
+          verifyLink.href = "landlord-verification.html";
+          verifyLink.textContent = "Get Verified";
           navLinks.appendChild(listLink);
           navLinks.appendChild(mineLink);
           navLinks.appendChild(inquiriesLink);
+          navLinks.appendChild(verifyLink);
         }
 
         if (currentUser.role === "admin") {
@@ -188,7 +192,7 @@
       imgLink.appendChild(img);
       card.appendChild(imgLink);
 
-      // House Type Badge
+      // House Type & Verified Landlord Badges
       const metaRow = document.createElement("div");
       metaRow.className = "listing-type-meta";
       const typeBadge = document.createElement("span");
@@ -196,6 +200,12 @@
       typeBadge.className = `badge badge-type badge-${propType}`;
       typeBadge.textContent = getPropertyTypeLabel(property.property_type);
       metaRow.appendChild(typeBadge);
+      if (property.landlord_verified) {
+        const verifiedBadge = document.createElement("span");
+        verifiedBadge.className = "verified-badge";
+        verifiedBadge.textContent = "✓ Verified Landlord";
+        metaRow.appendChild(verifiedBadge);
+      }
       card.appendChild(metaRow);
 
       const title = document.createElement("h2");

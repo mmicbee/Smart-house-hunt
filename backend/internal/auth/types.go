@@ -8,11 +8,12 @@ type RegisterRequest struct {
 }
 
 type UserResponse struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
-	Status string `json:"status,omitempty"`
+	ID                 int64  `json:"id"`
+	Name               string `json:"name"`
+	Email              string `json:"email"`
+	Role               string `json:"role"`
+	Status             string `json:"status,omitempty"`
+	VerificationStatus string `json:"verification_status,omitempty"`
 }
 
 type LoginRequest struct {

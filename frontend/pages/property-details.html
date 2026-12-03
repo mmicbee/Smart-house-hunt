@@ -28,9 +28,10 @@
       <div class="property-details-card">
         <div class="details-header">
           <div>
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap;">
               <span id="prop-type-badge" class="badge badge-type"></span>
               <span class="badge badge-approved" id="prop-status"></span>
+              <span id="prop-verified-badge" class="verified-badge hidden">✓ Verified Landlord</span>
             </div>
             <h1 id="prop-title"></h1>
             <p class="listing-meta" id="prop-location"></p>
@@ -136,9 +137,13 @@
           const landlordViewingsLink = document.createElement("a");
           landlordViewingsLink.href = "landlord-viewings.html";
           landlordViewingsLink.textContent = "Viewing Inquiries";
+          const verifyLink = document.createElement("a");
+          verifyLink.href = "landlord-verification.html";
+          verifyLink.textContent = "Get Verified";
           navLinks.appendChild(listLink);
           navLinks.appendChild(mineLink);
           navLinks.appendChild(landlordViewingsLink);
+          navLinks.appendChild(verifyLink);
         }
 
         if (currentUser.role === "admin") {
@@ -212,6 +217,11 @@
         document.getElementById("prop-bathrooms").textContent = `${property.bathrooms} ${property.bathrooms === 1 ? 'Bathroom' : 'Bathrooms'}`;
         document.getElementById("prop-status").textContent = property.status;
         document.getElementById("prop-description").textContent = property.description;
+
+        const verifiedBadgeEl = document.getElementById("prop-verified-badge");
+        if (verifiedBadgeEl) {
+          verifiedBadgeEl.classList.toggle("hidden", !property.landlord_verified);
+        }
 
         const imagesEl = document.getElementById("prop-images");
         imagesEl.innerHTML = "";

@@ -47,11 +47,12 @@ func Setup(router *gin.Engine, db *sql.DB, cfg *config.Config) {
 
 			roleName, _ := usersRepo.RoleByID(user.RoleID)
 			c.JSON(http.StatusOK, gin.H{
-				"id":     user.ID,
-				"name":   user.Name,
-				"email":  user.Email,
-				"role":   roleName,
-				"status": user.Status,
+				"id":                  user.ID,
+				"name":                user.Name,
+				"email":               user.Email,
+				"role":                roleName,
+				"status":              user.Status,
+				"verification_status": user.VerificationStatus,
 			})
 		})
 

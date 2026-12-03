@@ -57,6 +57,7 @@ func setupTestDB(t *testing.T) *sql.DB {
 		legal_name TEXT NOT NULL,
 		id_number_hash TEXT NOT NULL,
 		phone TEXT NOT NULL,
+		ownership_proof_type TEXT NOT NULL DEFAULT 'title_deed',
 		id_photo_front TEXT NOT NULL,
 		id_photo_back TEXT NOT NULL,
 		selfie_photo TEXT NOT NULL,

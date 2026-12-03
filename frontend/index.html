@@ -104,12 +104,17 @@
         const inquiriesLink = document.createElement("a");
         inquiriesLink.href = "pages/landlord-viewings.html";
         inquiriesLink.textContent = "Inquiries";
+        const verifyLink = document.createElement("a");
+        verifyLink.href = "pages/landlord-verification.html";
+        verifyLink.textContent = "Get Verified";
         authArea.appendChild(document.createTextNode(" "));
         authArea.appendChild(listLink);
         authArea.appendChild(document.createTextNode(" "));
         authArea.appendChild(mineLink);
         authArea.appendChild(document.createTextNode(" "));
         authArea.appendChild(inquiriesLink);
+        authArea.appendChild(document.createTextNode(" "));
+        authArea.appendChild(verifyLink);
       }
 
       if (user.role === "admin") {

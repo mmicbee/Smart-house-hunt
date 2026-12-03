@@ -41,6 +41,9 @@ func newPropertiesTestRouter(repo *Repository, secret string) *gin.Engine {
 		landlord.PUT("/:id", handler.Update)
 		landlord.DELETE("/:id", handler.Delete)
 		landlord.POST("/:id/images", handler.UploadImage)
+		landlord.PATCH("/:id/images/:imageId/cover", handler.SetCoverImage)
+		landlord.PATCH("/:id/images/reorder", handler.ReorderImages)
+		landlord.DELETE("/:id/images/:imageId", handler.DeleteImage)
 	}
 
 	return r
@@ -417,8 +420,8 @@ func TestValidationErrors(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("expected 400 for pdf image, got %d", w.Code)
 		}
-		if !strings.Contains(w.Body.String(), "only jpg, jpeg, png, webp, or gif images are supported") {
-			t.Errorf("expected unsupported extension error, got %s", w.Body.String())
+		if !strings.Contains(w.Body.String(), "only jpg, png, or webp images are supported") {
+			t.Errorf("expected unsupported type error, got %s", w.Body.String())
 		}
 	})
 
@@ -522,11 +525,14 @@ func TestPropertyLifecycleAndApprovedListing(t *testing.T) {
 		t.Fatalf("failed to approve property: %v", err)
 	}
 
-	// 6. Upload an image to the approved property
+	// 6. Upload 3 images (minimum 3) to the approved property
 	imgBody := &bytes.Buffer{}
 	imgWriter := multipart.NewWriter(imgBody)
-	part, _ := imgWriter.CreateFormFile("image", "house.jpg")
-	part.Write([]byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00})
+	jpegStub := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00}
+	for i := 1; i <= 3; i++ {
+		part, _ := imgWriter.CreateFormFile("images", fmt.Sprintf("house%d.jpg", i))
+		part.Write(jpegStub)
+	}
 	imgWriter.Close()
 
 	req = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/properties/%d/images", created.ID), imgBody)
@@ -670,5 +676,243 @@ func TestHandlerListApprovedFilters(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &res)
 	if len(res.Properties) != 1 || res.Properties[0].Title != "Nairobi Studio" {
 		t.Errorf("unexpected property_type filter response: %+v", res)
+	}
+}
+
+func TestImageUploadAndManagement(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	defer os.RemoveAll("storage")
+
+	repo := NewRepository(db)
+	router := newPropertiesTestRouter(repo, testSecret)
+	landlordToken := generateTestToken(t, 1, "landlord")
+	otherToken := generateTestToken(t, 2, "landlord")
+
+	prop := &Property{
+		LandlordID:   1,
+		Title:        "Milimani Manor",
+		Description:  "Spacious home",
+		Location:     "Milimani, Kisumu",
+		Price:        45000,
+		PropertyType: "house",
+		Status:       "approved",
+		Availability: "available",
+	}
+	if err := repo.Create(prop); err != nil {
+		t.Fatalf("failed to create property: %v", err)
+	}
+
+	// 1. SVG placeholder fallback when 0 photos
+	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/properties/%d", prop.ID), nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for approved property details, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "placeholders/house.svg") {
+		t.Errorf("expected SVG placeholder fallback when no photos exist, got %s", w.Body.String())
+	}
+
+	jpegStub := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01}
+	// JPEG with APP1 EXIF marker containing GPS string
+	jpegWithExif := []byte{
+		0xFF, 0xD8, // SOI
+		0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0x00, 0x00, 'G', 'P', 'S', '-', 'L', 'A', 'T', '1',
+		0xFF, 0xDA, 0x00, 0x04, 0x00, 0x00, // SOS
+	}
+	pngStub := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R'}
+	webpStub := []byte{'R', 'I', 'F', 'F', 0x14, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+
+	// 2. Fewer than 3 photos on initial upload -> 400
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	for i := 1; i <= 2; i++ {
+		p, _ := writer.CreateFormFile("images", fmt.Sprintf("img%d.jpg", i))
+		p.Write(jpegStub)
+	}
+	writer.Close()
+	req = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/properties/%d/images", prop.ID), body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "minimum 3") {
+		t.Errorf("expected 400 for <3 photos, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 3. Disguised GIF with .jpg filename -> rejected by byte sniffing
+	body = &bytes.Buffer{}
+	writer = multipart.NewWriter(body)
+	p1, _ := writer.CreateFormFile("images", "one.jpg")
+	p1.Write(jpegStub)
+	p2, _ := writer.CreateFormFile("images", "two.png")
+	p2.Write(pngStub)
+	p3, _ := writer.CreateFormFile("images", "fake_gif.jpg")
+	p3.Write([]byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"))
+	writer.Close()
+	req = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/properties/%d/images", prop.ID), body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for GIF bytes disguised as .jpg, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 4. More than 10 photos -> 400
+	body = &bytes.Buffer{}
+	writer = multipart.NewWriter(body)
+	for i := 1; i <= 11; i++ {
+		p, _ := writer.CreateFormFile("images", fmt.Sprintf("img%d.jpg", i))
+		p.Write(jpegStub)
+	}
+	writer.Close()
+	req = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/properties/%d/images", prop.ID), body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "maximum 10") {
+		t.Errorf("expected 400 for >10 photos, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 5. Upload 3 valid images (JPEG with EXIF, PNG, WebP) -> 201
+	body = &bytes.Buffer{}
+	writer = multipart.NewWriter(body)
+	pa, _ := writer.CreateFormFile("images", "exif.jpg")
+	pa.Write(jpegWithExif)
+	pb, _ := writer.CreateFormFile("images", "living.png")
+	pb.Write(pngStub)
+	pc, _ := writer.CreateFormFile("images", "kitchen.webp")
+	pc.Write(webpStub)
+	writer.Close()
+	req = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/properties/%d/images", prop.ID), body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for 3 valid images, got %d (%s)", w.Code, w.Body.String())
+	}
+	var uploadResp struct {
+		Images []PropertyImage `json:"images"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &uploadResp)
+	if len(uploadResp.Images) != 3 {
+		t.Fatalf("expected 3 uploaded images, got %d", len(uploadResp.Images))
+	}
+
+	// Verify EXIF GPS bytes stripped from first saved file & random filename used
+	disk0 := strings.Replace(uploadResp.Images[0].FilePath, "uploads/", "storage/", 1)
+	savedBytes, err := os.ReadFile(disk0)
+	if err != nil {
+		t.Fatalf("expected saved file at %s: %v", disk0, err)
+	}
+	if strings.Contains(string(savedBytes), "GPS-LAT1") {
+		t.Errorf("EXIF GPS data was not stripped from saved JPEG")
+	}
+	if strings.Contains(uploadResp.Images[0].FilePath, "exif.jpg") {
+		t.Errorf("expected random filename instead of original filename, got %s", uploadResp.Images[0].FilePath)
+	}
+
+	// 6. Set cover image to 3rd image
+	img3ID := uploadResp.Images[2].ID
+	req = httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/properties/%d/images/%d/cover", prop.ID, img3ID), nil)
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 setting cover image, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 7. Reorder images
+	reorderPayload, _ := json.Marshal(ReorderImagesRequest{
+		ImageIDs: []int64{uploadResp.Images[2].ID, uploadResp.Images[1].ID, uploadResp.Images[0].ID},
+	})
+	req = httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/properties/%d/images/reorder", prop.ID), bytes.NewReader(reorderPayload))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 reordering images, got %d", w.Code)
+	}
+
+	imgs, _ := repo.ListImagesByProperty(prop.ID)
+	if !imgs[0].IsCover || imgs[0].ID != img3ID {
+		t.Errorf("expected image %d to be cover and first, got %+v", img3ID, imgs[0])
+	}
+
+	// 8. Non-owner cannot delete image -> 403
+	req = httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/properties/%d/images/%d", prop.ID, uploadResp.Images[0].ID), nil)
+	req.Header.Set("Authorization", "Bearer "+otherToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("expected 403 for non-owner deleting image, got %d", w.Code)
+	}
+
+	// 9. Owner deletes image -> deletes DB row AND file on disk
+	req = httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/properties/%d/images/%d", prop.ID, uploadResp.Images[0].ID), nil)
+	req.Header.Set("Authorization", "Bearer "+landlordToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting image, got %d", w.Code)
+	}
+	if _, err := os.Stat(disk0); !os.IsNotExist(err) {
+		t.Errorf("expected image file %s to be deleted from disk", disk0)
+	}
+}
+
+func TestVerifiedLandlordAutoApproval(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	repo := NewRepository(db)
+	router := newPropertiesTestRouter(repo, testSecret)
+
+	_, err := db.Exec(`
+		INSERT INTO users (id, name, email, password_hash, role_id, verification_status)
+		VALUES (10, 'Unverified Landlord', 'unverified@example.com', 'h', 2, 'unverified'),
+		       (11, 'Verified Landlord', 'verified@example.com', 'h', 2, 'verified');
+	`)
+	if err != nil {
+		t.Fatalf("failed to seed users: %v", err)
+	}
+
+	unverifiedToken := generateTestToken(t, 10, "landlord")
+	verifiedToken := generateTestToken(t, 11, "landlord")
+
+	payload := `{"title":"Kisumu Pad","description":"Nice","location":"Milimani","price":20000,"bedrooms":1,"bathrooms":1,"amenities":"wifi"}`
+
+	// Unverified -> pending
+	req := httptest.NewRequest(http.MethodPost, "/properties", strings.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+unverifiedToken)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", w.Code)
+	}
+	var res1 PropertyResponse
+	json.Unmarshal(w.Body.Bytes(), &res1)
+	if res1.Status != "pending" {
+		t.Errorf("expected pending status for unverified landlord, got %s", res1.Status)
+	}
+
+	// Verified -> approved
+	req = httptest.NewRequest(http.MethodPost, "/properties", strings.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+verifiedToken)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", w.Code)
+	}
+	var res2 PropertyResponse
+	json.Unmarshal(w.Body.Bytes(), &res2)
+	if res2.Status != "approved" {
+		t.Errorf("expected approved status for verified landlord, got %s", res2.Status)
 	}
 }

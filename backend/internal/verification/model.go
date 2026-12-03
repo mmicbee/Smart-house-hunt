@@ -22,6 +22,7 @@ type VerificationRequest struct {
 	IDPhotoBack             string    `json:"id_photo_back"`
 	SelfiePhoto             string    `json:"selfie_photo"`
 	OwnershipProof          string    `json:"ownership_proof"`
+	OwnershipProofType      string    `json:"ownership_proof_type"`
 	Status                  string    `json:"status"`
 	RejectionReason         string    `json:"rejection_reason,omitempty"`
 	ChecklistIDMatch        bool      `json:"checklist_id_match"`

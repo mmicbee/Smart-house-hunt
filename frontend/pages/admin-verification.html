@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Landlord Verification Review - Smart House Hunt Admin</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <a class="brand" href="../index.html">Smart House Hunt</a>
+        <span class="admin-header-badge">Admin</span>
+      </div>
+      <nav>
+        <a href="admin-dashboard.html">Admin Dashboard</a>
+        <a href="admin-verification.html" class="active" style="font-weight: 700; color: #2563eb;">Landlord Verifications</a>
+        <a href="properties.html">Find a House</a>
+        <a href="../index.html">Home</a>
+        <a href="#" id="logout-btn">Log out</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page">
+    <div class="page-head">
+      <div>
+        <h1>Landlord Verification Review</h1>
+        <p class="listing-meta">Inspect submitted IDs, selfies, and property ownership proof. Every document view is audit-logged.</p>
+      </div>
+      <button type="button" class="btn secondary" id="refresh-btn">Refresh</button>
+    </div>
+
+    <p class="form-message" id="message"></p>
+
+    <div class="admin-controls">
+      <div class="admin-filters">
+        <span style="font-size: 0.88rem; font-weight: 600; color: #4b5563;">Filter Status:</span>
+        <button type="button" class="chip-btn active status-chip" data-status="pending_review">Pending Review</button>
+        <button type="button" class="chip-btn status-chip" data-status="verified">Verified</button>
+        <button type="button" class="chip-btn status-chip" data-status="rejected">Rejected</button>
+        <button type="button" class="chip-btn status-chip" data-status="all">All</button>
+      </div>
+    </div>
+
+    <div class="admin-table-container">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Landlord</th>
+            <th>Legal Name</th>
+            <th>Phone</th>
+            <th>Proof Type</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="verifications-tbody">
+          <tr>
+            <td colspan="7" style="text-align: center; padding: 28px; color: #6b7280;">Loading verification requests...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Review Drawer / Panel -->
+    <section id="review-panel" class="verification-card hidden" style="margin-top: 28px;">
+      <div class="verification-status-header">
+        <div>
+          <h2 id="rev-title">Review Request</h2>
+          <p class="listing-meta" id="rev-subtitle"></p>
+        </div>
+        <button type="button" class="btn secondary" id="close-review-btn">Close</button>
+      </div>
+
+      <div class="form-grid-2" style="margin-top: 14px;">
+        <div>
+          <div class="breakdown-row">
+            <span class="breakdown-label">Full Legal Name</span>
+            <span class="breakdown-val" id="rev-legal-name"></span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label">Protected ID Hash</span>
+            <span class="breakdown-val" id="rev-id-masked"></span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label">Kenyan Phone</span>
+            <span class="breakdown-val" id="rev-phone"></span>
+          </div>
+        </div>
+        <div>
+          <div class="breakdown-row">
+            <span class="breakdown-label">Ownership Proof Type</span>
+            <span class="breakdown-val" id="rev-proof-type"></span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label">DPA Consent Given</span>
+            <span class="breakdown-val" id="rev-consent-date"></span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label">Current Status</span>
+            <span class="breakdown-val" id="rev-status"></span>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin-top: 20px;">Submitted Documents (Private Authenticated Access)</h3>
+      <div class="doc-grid" id="doc-grid">
+        <div class="doc-card">
+          <h4>ID Front</h4>
+          <div class="doc-preview" id="doc-preview-id_front">Not loaded</div>
+          <button type="button" class="btn secondary btn-load-doc" data-doc="id_front">Load Document</button>
+        </div>
+        <div class="doc-card">
+          <h4>ID Back</h4>
+          <div class="doc-preview" id="doc-preview-id_back">Not loaded</div>
+          <button type="button" class="btn secondary btn-load-doc" data-doc="id_back">Load Document</button>
+        </div>
+        <div class="doc-card">
+          <h4>Selfie Holding ID</h4>
+          <div class="doc-preview" id="doc-preview-selfie">Not loaded</div>
+          <button type="button" class="btn secondary btn-load-doc" data-doc="selfie">Load Document</button>
+        </div>
+        <div class="doc-card">
+          <h4>Ownership / Authority Proof</h4>
+          <div class="doc-preview" id="doc-preview-ownership_proof">Not loaded</div>
+          <button type="button" class="btn secondary btn-load-doc" data-doc="ownership_proof">Load Document</button>
+        </div>
+      </div>
+
+      <div class="checklist-box" style="margin-top: 20px;">
+        <h3>Verification Checklist</h3>
+        <p class="listing-meta" style="margin-bottom: 10px;">All four checks must be confirmed before approving.</p>
+        <label class="consent-checkbox-label">
+          <input type="checkbox" id="chk-id-match">
+          <span>ID matches the full legal name and ID / passport number</span>
+        </label>
+        <label class="consent-checkbox-label">
+          <input type="checkbox" id="chk-selfie-match">
+          <span>Selfie clearly matches the ID photo</span>
+        </label>
+        <label class="consent-checkbox-label">
+          <input type="checkbox" id="chk-ownership-match">
+          <span>Ownership / authority proof matches the landlord &amp; property</span>
+        </label>
+        <label class="consent-checkbox-label">
+          <input type="checkbox" id="chk-phone-confirmed">
+          <span>Kenyan phone number confirmed by a callback</span>
+        </label>
+      </div>
+
+      <div class="form-group" style="margin-top: 16px;">
+        <label for="rejection-reason-input">Rejection Reason (required if rejecting)</label>
+        <textarea id="rejection-reason-input" rows="2" placeholder="Explain what needs to be fixed so the landlord can resubmit..."></textarea>
+      </div>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px;">
+        <button type="button" class="btn" id="btn-approve">Approve &amp; Grant Verified Badge</button>
+        <button type="button" class="btn secondary danger" id="btn-reject">Reject</button>
+        <button type="button" class="btn danger hidden" id="btn-revoke">Revoke Verification (Returns Listings to Pending)</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/auth.js"></script>
+  <script src="../js/verification.js"></script>
+  <script>
+    const currentUser = getCurrentUser();
+    if (!currentUser || currentUser.role !== "admin") {
+      alert("Administrator privileges required.");
+      window.location.href = "login.html";
+    }
+
+    const messageEl = document.getElementById("message");
+    const tbody = document.getElementById("verifications-tbody");
+    const reviewPanel = document.getElementById("review-panel");
+    const statusChips = document.querySelectorAll(".status-chip");
+    let currentFilter = "pending_review";
+    let selectedRequest = null;
+    let objectUrls = [];
+
+    document.getElementById("logout-btn").addEventListener("click", (e) => {
+      e.preventDefault();
+      logout();
+    });
+
+    function showMessage(text, ok) {
+      messageEl.textContent = text;
+      messageEl.className = ok ? "form-message success" : "form-message error";
+      if (text) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+
+    function clearObjectUrls() {
+      objectUrls.forEach((u) => URL.revokeObjectURL(u));
+      objectUrls = [];
+    }
+
+    function badgeClassFor(status) {
+      if (status === "verified") return "badge-approved";
+      if (status === "pending_review") return "badge-pending";
+      if (status === "rejected") return "badge-rejected";
+      return "";
+    }
+
+    async function loadList() {
+      try {
+        const list = await adminListVerifications(currentFilter);
+        tbody.innerHTML = "";
+        if (list.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: #6b7280;">No verification requests found for "${currentFilter}".</td></tr>`;
+          return;
+        }
+
+        list.forEach((vr) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>#${vr.id}</td>
+            <td>${vr.landlord_name || "Landlord"}<br><small style="color:#6b7280;">${vr.landlord_email || ""}</small></td>
+            <td>${vr.legal_name}</td>
+            <td>${vr.phone}</td>
+            <td>${(vr.ownership_proof_type || "title_deed").replace("_", " ")}</td>
+            <td><span class="badge ${badgeClassFor(vr.status)}">${vr.status}</span></td>
+            <td><button type="button" class="btn secondary btn-review" data-id="${vr.id}">Review</button></td>
+          `;
+          tr.querySelector(".btn-review").addEventListener("click", () => openReview(vr.id));
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        showMessage(err.message || "Failed to load verification requests.", false);
+      }
+    }
+
+    async function openReview(id) {
+      clearObjectUrls();
+      try {
+        const vr = await adminGetVerification(id);
+        selectedRequest = vr;
+
+        document.getElementById("rev-title").textContent = `Review Verification #${vr.id}`;
+        document.getElementById("rev-subtitle").textContent = `${vr.landlord_name || ""} (${vr.landlord_email || ""})`;
+        document.getElementById("rev-legal-name").textContent = vr.legal_name;
+        document.getElementById("rev-id-masked").textContent = vr.id_number_masked;
+        document.getElementById("rev-phone").textContent = vr.phone;
+        document.getElementById("rev-proof-type").textContent = (vr.ownership_proof_type || "title_deed").replace("_", " ");
+        document.getElementById("rev-consent-date").textContent = new Date(vr.consent_given_at).toLocaleString();
+        document.getElementById("rev-status").innerHTML = `<span class="badge ${badgeClassFor(vr.status)}">${vr.status}</span>`;
+
+        document.getElementById("chk-id-match").checked = Boolean(vr.checklist_id_match);
+        document.getElementById("chk-selfie-match").checked = Boolean(vr.checklist_selfie_match);
+        document.getElementById("chk-ownership-match").checked = Boolean(vr.checklist_ownership_match);
+        document.getElementById("chk-phone-confirmed").checked = Boolean(vr.checklist_phone_confirmed);
+        document.getElementById("rejection-reason-input").value = vr.rejection_reason || "";
+
+        ["id_front", "id_back", "selfie", "ownership_proof"].forEach((docType) => {
+          document.getElementById(`doc-preview-${docType}`).textContent = "Click 'Load Document' to view (audit-logged)";
+        });
+
+        const revokeBtn = document.getElementById("btn-revoke");
+        revokeBtn.classList.toggle("hidden", vr.status !== "verified");
+
+        reviewPanel.classList.remove("hidden");
+        reviewPanel.scrollIntoView({ behavior: "smooth" });
+      } catch (err) {
+        showMessage(err.message || "Failed to open verification request.", false);
+      }
+    }
+
+    document.querySelectorAll(".btn-load-doc").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!selectedRequest) return;
+        const docType = btn.getAttribute("data-doc");
+        const previewEl = document.getElementById(`doc-preview-${docType}`);
+        previewEl.textContent = "Loading securely...";
+        try {
+          const { url, contentType } = await adminFetchVerificationDocument(selectedRequest.id, docType);
+          objectUrls.push(url);
+          previewEl.innerHTML = "";
+          if (contentType.includes("pdf")) {
+            const link = document.createElement("a");
+            link.href = url;
+            link.target = "_blank";
+            link.className = "btn secondary";
+            link.textContent = "Open PDF Document";
+            previewEl.appendChild(link);
+          } else {
+            const img = document.createElement("img");
+            img.src = url;
+            img.alt = docType;
+            img.className = "doc-img-preview";
+            previewEl.appendChild(img);
+          }
+        } catch (err) {
+          previewEl.textContent = err.message || "Could not load document";
+        }
+      });
+    });
+
+    document.getElementById("close-review-btn").addEventListener("click", () => {
+      clearObjectUrls();
+      reviewPanel.classList.add("hidden");
+      selectedRequest = null;
+    });
+
+    document.getElementById("btn-approve").addEventListener("click", async () => {
+      if (!selectedRequest) return;
+      const payload = {
+        action: "approve",
+        checklist_id_match: document.getElementById("chk-id-match").checked,
+        checklist_selfie_match: document.getElementById("chk-selfie-match").checked,
+        checklist_ownership_match: document.getElementById("chk-ownership-match").checked,
+        checklist_phone_confirmed: document.getElementById("chk-phone-confirmed").checked
+      };
+      try {
+        const res = await adminReviewVerification(selectedRequest.id, payload);
+        showMessage(res.message || "Verification approved.", true);
+        reviewPanel.classList.add("hidden");
+        await loadList();
+      } catch (err) {
+        showMessage(err.message || "Approval failed.", false);
+      }
+    });
+
+    document.getElementById("btn-reject").addEventListener("click", async () => {
+      if (!selectedRequest) return;
+      const reason = document.getElementById("rejection-reason-input").value.trim();
+      if (!reason) {
+        showMessage("Please provide a rejection reason before rejecting.", false);
+        return;
+      }
+      const payload = {
+        action: "reject",
+        rejection_reason: reason,
+        checklist_id_match: document.getElementById("chk-id-match").checked,
+        checklist_selfie_match: document.getElementById("chk-selfie-match").checked,
+        checklist_ownership_match: document.getElementById("chk-ownership-match").checked,
+        checklist_phone_confirmed: document.getElementById("chk-phone-confirmed").checked
+      };
+      try {
+        const res = await adminReviewVerification(selectedRequest.id, payload);
+        showMessage(res.message || "Verification rejected.", true);
+        reviewPanel.classList.add("hidden");
+        await loadList();
+      } catch (err) {
+        showMessage(err.message || "Rejection failed.", false);
+      }
+    });
+
+    document.getElementById("btn-revoke").addEventListener("click", async () => {
+      if (!selectedRequest) return;
+      if (!window.confirm("Revoke this landlord's verification? All of their property listings will return to pending approval.")) {
+        return;
+      }
+      try {
+        const res = await adminReviewVerification(selectedRequest.id, { action: "revoke" });
+        showMessage(res.message || "Verification revoked.", true);
+        reviewPanel.classList.add("hidden");
+        await loadList();
+      } catch (err) {
+        showMessage(err.message || "Revocation failed.", false);
+      }
+    });
+
+    statusChips.forEach((chip) => {
+      chip.addEventListener("click", () => {
+        statusChips.forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        currentFilter = chip.getAttribute("data-status");
+        loadList();
+      });
+    });
+
+    document.getElementById("refresh-btn").addEventListener("click", loadList);
+    loadList();
+  </script>
+</body>
+</html>

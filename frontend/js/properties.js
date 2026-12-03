@@ -23,6 +23,37 @@ async function uploadPropertyImage(id, file) {
   });
 }
 
+async function uploadPropertyImages(id, files) {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append("images", file);
+  }
+  return apiRequest(`/properties/${id}/images`, {
+    method: "POST",
+    body: formData,
+    headers: {}
+  });
+}
+
+async function setCoverPropertyImage(propertyId, imageId) {
+  return apiRequest(`/properties/${propertyId}/images/${imageId}/cover`, {
+    method: "PATCH"
+  });
+}
+
+async function reorderPropertyImages(propertyId, imageIds) {
+  return apiRequest(`/properties/${propertyId}/images/reorder`, {
+    method: "PATCH",
+    body: JSON.stringify({ image_ids: imageIds })
+  });
+}
+
+async function deletePropertyImage(propertyId, imageId) {
+  return apiRequest(`/properties/${propertyId}/images/${imageId}`, {
+    method: "DELETE"
+  });
+}
+
 async function loadProperties(filters = {}) {
   const params = new URLSearchParams();
   if (filters.location && filters.location.trim()) {
@@ -86,9 +117,12 @@ function getBedroomDisplay(property) {
 
 function getPropertyImageUrl(property, basePath = "") {
   if (property && property.images && property.images.length > 0) {
-    const imgPath = property.images[0].file_path;
-    if (imgPath.startsWith("http")) return imgPath;
-    return `${API_BASE_URL.replace("/api", "")}/${imgPath}`;
+    const coverImg = property.images.find((img) => img.is_cover) || property.images[0];
+    const imgPath = coverImg.file_path;
+    if (imgPath) {
+      if (imgPath.startsWith("http")) return imgPath;
+      return `${API_BASE_URL.replace("/api", "")}/${imgPath}`;
+    }
   }
   const type = (property && property.property_type ? property.property_type : "").toLowerCase();
   if (type === "bedsitter") return `${basePath}assets/images/bedsitter.svg`;

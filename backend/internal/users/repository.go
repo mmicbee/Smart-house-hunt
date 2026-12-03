@@ -71,11 +71,14 @@ func (r *Repository) Create(user *User) error {
 	if user.Status == "" {
 		user.Status = "active"
 	}
+	if user.VerificationStatus == "" {
+		user.VerificationStatus = "unverified"
+	}
 
 	query := `
-	INSERT INTO users (role_id, name, email, password, status)
-	VALUES (?, ?, ?, ?, ?)
-	RETURNING id, status, created_at, updated_at
+	INSERT INTO users (role_id, name, email, password, status, verification_status, phone)
+	VALUES (?, ?, ?, ?, ?, ?, ?)
+	RETURNING id, status, verification_status, phone, created_at, updated_at
 	`
 
 	return r.db.QueryRow(
@@ -90,6 +93,8 @@ func (r *Repository) Create(user *User) error {
 	).Scan(
 		&user.ID,
 		&user.Status,
+		&user.VerificationStatus,
+		&user.Phone,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -99,7 +104,7 @@ func (r *Repository) FindByEmail(email string) (*User, error) {
 	query := `
 	SELECT id, role_id, name, email, password, COALESCE(status, 'active'), COALESCE(verification_status, 'unverified'), COALESCE(phone, ''), created_at, updated_at
 	FROM users
-	WHERE email = ?
+	WHERE LOWER(email) = LOWER(?)
 	`
 
 	user := &User{}

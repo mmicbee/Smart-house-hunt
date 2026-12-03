@@ -20,6 +20,10 @@ func NewRepository(db *sql.DB) *Repository {
 }
 
 func (r *Repository) Create(req *VerificationRequest) error {
+	if req.OwnershipProofType == "" {
+		req.OwnershipProofType = "title_deed"
+	}
+
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
@@ -28,10 +32,10 @@ func (r *Repository) Create(req *VerificationRequest) error {
 
 	query := `
 		INSERT INTO verification_requests (
-			user_id, legal_name, id_number_hash, phone,
+			user_id, legal_name, id_number_hash, phone, ownership_proof_type,
 			id_photo_front, id_photo_back, selfie_photo, ownership_proof,
 			status, consent_given_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)
 		RETURNING id, status, created_at, updated_at
 	`
 
@@ -41,6 +45,7 @@ func (r *Repository) Create(req *VerificationRequest) error {
 		req.LegalName,
 		req.IDNumberHash,
 		req.Phone,
+		req.OwnershipProofType,
 		req.IDPhotoFront,
 		req.IDPhotoBack,
 		req.SelfiePhoto,
@@ -72,7 +77,7 @@ func (r *Repository) GetLatestByUserID(userID int64) (*VerificationRequest, erro
 	query := `
 		SELECT
 			vr.id, vr.user_id, COALESCE(u.name, ''), COALESCE(u.email, ''),
-			vr.legal_name, vr.id_number_hash, vr.phone,
+			vr.legal_name, vr.id_number_hash, vr.phone, COALESCE(vr.ownership_proof_type, 'title_deed'),
 			vr.id_photo_front, vr.id_photo_back, vr.selfie_photo, vr.ownership_proof,
 			vr.status, COALESCE(vr.rejection_reason, ''),
 			COALESCE(vr.checklist_id_match, 0),
@@ -97,6 +102,7 @@ func (r *Repository) GetLatestByUserID(userID int64) (*VerificationRequest, erro
 		&vr.LegalName,
 		&vr.IDNumberHash,
 		&vr.Phone,
+		&vr.OwnershipProofType,
 		&vr.IDPhotoFront,
 		&vr.IDPhotoBack,
 		&vr.SelfiePhoto,
@@ -132,7 +138,7 @@ func (r *Repository) FindByID(id int64) (*VerificationRequest, error) {
 	query := `
 		SELECT
 			vr.id, vr.user_id, COALESCE(u.name, ''), COALESCE(u.email, ''),
-			vr.legal_name, vr.id_number_hash, vr.phone,
+			vr.legal_name, vr.id_number_hash, vr.phone, COALESCE(vr.ownership_proof_type, 'title_deed'),
 			vr.id_photo_front, vr.id_photo_back, vr.selfie_photo, vr.ownership_proof,
 			vr.status, COALESCE(vr.rejection_reason, ''),
 			COALESCE(vr.checklist_id_match, 0),
@@ -155,6 +161,7 @@ func (r *Repository) FindByID(id int64) (*VerificationRequest, error) {
 		&vr.LegalName,
 		&vr.IDNumberHash,
 		&vr.Phone,
+		&vr.OwnershipProofType,
 		&vr.IDPhotoFront,
 		&vr.IDPhotoBack,
 		&vr.SelfiePhoto,
@@ -190,7 +197,7 @@ func (r *Repository) List(status string) ([]VerificationRequest, error) {
 	query := `
 		SELECT
 			vr.id, vr.user_id, COALESCE(u.name, ''), COALESCE(u.email, ''),
-			vr.legal_name, vr.id_number_hash, vr.phone,
+			vr.legal_name, vr.id_number_hash, vr.phone, COALESCE(vr.ownership_proof_type, 'title_deed'),
 			vr.id_photo_front, vr.id_photo_back, vr.selfie_photo, vr.ownership_proof,
 			vr.status, COALESCE(vr.rejection_reason, ''),
 			COALESCE(vr.checklist_id_match, 0),
@@ -227,6 +234,7 @@ func (r *Repository) List(status string) ([]VerificationRequest, error) {
 			&vr.LegalName,
 			&vr.IDNumberHash,
 			&vr.Phone,
+			&vr.OwnershipProofType,
 			&vr.IDPhotoFront,
 			&vr.IDPhotoBack,
 			&vr.SelfiePhoto,
